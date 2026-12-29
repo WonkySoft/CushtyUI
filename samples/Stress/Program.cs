@@ -1,3 +1,8 @@
+if (Environment.GetEnvironmentVariable("STRESS_ZERO_BENCH") == "1" || args.Contains("--zero-bench"))
+{
+    return ZeroBenchmark.Run();
+}
+
 int rows = int.TryParse(Environment.GetEnvironmentVariable("STRESS_ROWS"), out int given) ? given : 5000;
 if (int.TryParse(Environment.GetEnvironmentVariable("STRESS_WINDOWS"), out int windows))
 {
