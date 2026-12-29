@@ -697,6 +697,10 @@ internal static class PngDecoder
 
     private static void UnfilterUp(ReadOnlySpan<byte> src, Span<byte> dst, ReadOnlySpan<byte> above)
     {
+        if (dst.Length >= 32 && ZeroCodecHooks.PngUnfilterUp is { } zeroUp && zeroUp(src, above, dst))
+        {
+            return;
+        }
         // Sixteen bytes a vector through spans of vectors, then the rest a byte at a time.
         ReadOnlySpan<Vector128<byte>> srcVectors = MemoryMarshal.Cast<byte, Vector128<byte>>(src);
         ReadOnlySpan<Vector128<byte>> aboveVectors = MemoryMarshal.Cast<byte, Vector128<byte>>(above);
@@ -714,6 +718,11 @@ internal static class PngDecoder
 
     private static void UnfilterSub(ReadOnlySpan<byte> src, Span<byte> dst, int stride)
     {
+        if (stride == 4 && dst.Length >= 16 && ZeroCodecHooks.PngUnfilterSub4 is { } zeroSub4 && zeroSub4(src, dst))
+        {
+            return;
+        }
+
         if (Sse2.IsSupported && stride == 4 && dst.Length >= 4)
         {
             // Four bytes a pixel: a row of 32-bit pixels.
@@ -744,6 +753,12 @@ internal static class PngDecoder
 
     private static void UnfilterAverage(ReadOnlySpan<byte> src, Span<byte> dst, ReadOnlySpan<byte> above, int stride)
     {
+        if (stride == 4 && dst.Length >= 16 && ZeroCodecHooks.PngUnfilterAverage4 is { } zeroAvg4
+            && zeroAvg4(src, above, dst))
+        {
+            return;
+        }
+
         if (Sse2.IsSupported && stride == 4 && dst.Length >= 4)
         {
             ReadOnlySpan<uint> srcPixels = MemoryMarshal.Cast<byte, uint>(src);
@@ -785,6 +800,12 @@ internal static class PngDecoder
 
     private static void UnfilterPaeth(ReadOnlySpan<byte> src, Span<byte> dst, ReadOnlySpan<byte> above, int stride)
     {
+        if (stride == 4 && dst.Length >= 16 && ZeroCodecHooks.PngUnfilterPaeth4 is { } zeroPaeth4
+            && zeroPaeth4(src, above, dst))
+        {
+            return;
+        }
+
         if (Sse2.IsSupported && stride == 4 && dst.Length >= 4)
         {
             ReadOnlySpan<uint> srcPixels = MemoryMarshal.Cast<byte, uint>(src);

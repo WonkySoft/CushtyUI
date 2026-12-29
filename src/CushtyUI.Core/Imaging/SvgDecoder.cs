@@ -1,3 +1,4 @@
+using CushtyUI.Zero;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -1005,7 +1006,37 @@ public static class SvgDecoder
             float flatAlpha = Math.Clamp(flat.A, 0, 1) * alpha;
             byte[] coverage = _rasterizer.Coverage;
             int width = _rasterizer.Width;
-            for (int row = 0; row < _rasterizer.Height; row++)
+            int height = _rasterizer.Height;
+            if (gradient == null && ZeroUiKernelsBridge.IsActive && width > 0 && height > 0)
+            {
+                int clipX0 = Math.Max(0, -left);
+                int clipY0 = Math.Max(0, -top);
+                int clipX1 = Math.Min(width, PixelWidth - left);
+                int clipY1 = Math.Min(height, PixelHeight - top);
+                int clipW = clipX1 - clipX0;
+                int clipH = clipY1 - clipY0;
+                if (clipW <= 0 || clipH <= 0)
+                {
+                    return;
+                }
+
+                if (ZeroUiKernelsBridge.TrySvgCompositeFlat(
+                    coverage.AsSpan((clipY0 * width) + clipX0),
+                    width,
+                    _pixels.AsSpan((((top + clipY0) * PixelWidth) + (left + clipX0)) * 4),
+                    PixelWidth * 4,
+                    clipW,
+                    clipH,
+                    (byte)red,
+                    (byte)green,
+                    (byte)blue,
+                    flatAlpha))
+                {
+                    return;
+                }
+            }
+
+            for (int row = 0; row < height; row++)
             {
                 int y = top + row;
                 if (y < 0 || y >= PixelHeight)

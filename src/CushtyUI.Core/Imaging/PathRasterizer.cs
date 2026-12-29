@@ -1,4 +1,5 @@
 using System.Numerics;
+using CushtyUI.Zero;
 
 namespace CushtyUI.Imaging;
 
@@ -81,12 +82,6 @@ internal sealed class PathRasterizer
         }
 
         Array.Clear(_acc, 0, stride * height + 2);
-        var shift = new Vector2(left, top);
-        for (int i = 0; i < _lineCount; i++)
-        {
-            DrawLine(_lines[2 * i] - shift, _lines[2 * i + 1] - shift, stride);
-        }
-
         if (Coverage.Length < width * height)
         {
             Coverage = new byte[Math.Max(width * height, Coverage.Length * 2)];
@@ -94,6 +89,18 @@ internal sealed class PathRasterizer
         }
 
         bool evenOdd = stroke.IsFill && path.Fill == FillRule.EvenOdd;
+        if (ZeroUiKernelsBridge.IsActive && ZeroUiKernelsBridge.TryPathDrawAndSum(
+            _lines, _lineCount, left, top, width, height, stride, _acc, evenOdd, Coverage, out bool zeroAny))
+        {
+            return zeroAny;
+        }
+
+        var shift = new Vector2(left, top);
+        for (int i = 0; i < _lineCount; i++)
+        {
+            DrawLine(_lines[2 * i] - shift, _lines[2 * i + 1] - shift, stride);
+        }
+
         return SumCoverage(width, height, stride, evenOdd);
     }
 

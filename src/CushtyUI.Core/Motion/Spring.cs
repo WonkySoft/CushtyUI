@@ -1,3 +1,5 @@
+using CushtyUI.Zero;
+
 namespace CushtyUI.Motion;
 
 /// <summary>
@@ -13,17 +15,18 @@ public static class Spring
     /// given initial displacement <paramref name="x0"/> and initial velocity <paramref name="v0"/>.
     /// </summary>
     public static void Evaluate(
-        in SpringSpec spec, double x0, double v0, double time, out double x, out double velocity)
+        in SpringSpec spec, double x0, double v0, double time, out double x, out double velocity) =>
+        EvaluateCore(spec.Omega, spec.Zeta, x0, v0, time, out x, out velocity);
+
+    private static void EvaluateCore(
+        double w0, double zeta, double x0, double v0, double time, out double x, out double velocity)
     {
-        if (time <= 0)
+        if (time <= 0 || w0 <= 0)
         {
             x = x0;
             velocity = v0;
             return;
         }
-
-        double w0 = spec.Omega;
-        double zeta = spec.Zeta;
 
         if (zeta < 1 - CriticalEpsilon)
         {
@@ -57,6 +60,38 @@ public static class Spring
             double slope = v0 + (w0 * x0);
             x = (x0 + (slope * time)) * decay;
             velocity = (slope - (w0 * (x0 + (slope * time)))) * decay;
+        }
+    }
+
+    /// <summary>
+    /// Evaluates a Structure-of-Arrays batch of springs at timestamp <paramref name="now"/>, dispatching to
+    /// BSharp Zero when active and falling back to scalar <see cref="Evaluate"/> otherwise.
+    /// </summary>
+    public static void EvaluateBatch(
+        ReadOnlySpan<double> omega,
+        ReadOnlySpan<double> zeta,
+        ReadOnlySpan<double> x0,
+        ReadOnlySpan<double> v0,
+        ReadOnlySpan<double> startTime,
+        double now,
+        Span<double> outX,
+        Span<double> outVelocity)
+    {
+        int count = omega.Length;
+        if (count == 0)
+        {
+            return;
+        }
+
+        if (ZeroUiKernelsBridge.IsActive && ZeroUiKernelsBridge.TrySpringEvaluateBatch(
+            omega, zeta, x0, v0, startTime, now, outX, outVelocity))
+        {
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            EvaluateCore(omega[i], zeta[i], x0[i], v0[i], now - startTime[i], out outX[i], out outVelocity[i]);
         }
     }
 }
