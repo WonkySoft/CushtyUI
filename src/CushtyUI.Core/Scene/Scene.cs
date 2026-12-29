@@ -1,3 +1,4 @@
+using CushtyUI.Zero;
 using System.Numerics;
 namespace CushtyUI.Scene;
 
@@ -351,6 +352,58 @@ internal sealed class Scene
         quad.Transform = CurrentTransform;
         quad.ClipRadii = CurrentClipRadii;
         return ref quad;
+    }
+
+    /// <summary>
+    /// Compacts <see cref="Quads"/> in place by dropping invisible, degenerate, or off-viewport untransformed
+    /// quads when the scene has no active layers or native holes. Returns the number of quads removed.
+    /// </summary>
+    public int CullOffscreen(float viewportWidth, float viewportHeight)
+    {
+        if (QuadCount == 0 || _layerCount != 0 || _openLayers != 0 || HoleCount != 0
+            || viewportWidth <= 0f || viewportHeight <= 0f)
+        {
+            return 0;
+        }
+
+        int before = QuadCount;
+        Span<QuadPrimitive> span = _quads.AsSpan(0, before);
+        if (ZeroUiKernelsBridge.IsActive && ZeroUiKernelsBridge.TryQuadCullCompact(
+            span, viewportWidth, viewportHeight, out int kept))
+        {
+            QuadCount = kept;
+            return before - kept;
+        }
+
+        int outCount = 0;
+        for (int i = 0; i < before; i++)
+        {
+            ref readonly QuadPrimitive q = ref span[i];
+            if (!(q.Opacity > 0f) || !(q.Bounds.Z > 0f) || !(q.Bounds.W > 0f))
+            {
+                continue;
+            }
+
+            if (q.Transform == 0f && q.Kind != QuadPrimitive.KindLayer)
+            {
+                if (!float.IsFinite(q.Bounds.X) || !float.IsFinite(q.Bounds.Y)
+                    || (q.Bounds.X + q.Bounds.Z) <= 0f || q.Bounds.X >= viewportWidth
+                    || (q.Bounds.Y + q.Bounds.W) <= 0f || q.Bounds.Y >= viewportHeight)
+                {
+                    continue;
+                }
+            }
+
+            if (outCount != i)
+            {
+                span[outCount] = q;
+            }
+
+            outCount++;
+        }
+
+        QuadCount = outCount;
+        return before - outCount;
     }
 }
 

@@ -13,4 +13,19 @@
       <ContentWithTargetPath Remove="$(StaticWebAssetEndpointsBuildManifestPath)" />
     </ItemGroup>
   </Target>
+
+  <!-- Opt-in tiny NativeAOT publishing profile (-p:CushtyTinyAot=true).
+       Overrides sample-level StackTraceSupport=true cleanly without changing default Debug or Release builds. -->
+  <PropertyGroup Condition="'$(CushtyTinyAot)' == 'true' and '$(OutputType)' != 'Library'">
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
 </Project>

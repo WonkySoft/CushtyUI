@@ -1,3 +1,4 @@
+using CushtyUI.Zero;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using CushtyUI.Diagnostics;
@@ -491,8 +492,13 @@ public sealed partial class ImageSource : IDisposable
         return picture;
     }
 
-    private static void Premultiply(Span<byte> pixels)
+    internal static void Premultiply(Span<byte> pixels)
     {
+        if (ZeroUiKernelsBridge.IsActive && pixels.Length >= 16 && ZeroUiKernelsBridge.TryRgbaPremultiply(pixels))
+        {
+            return;
+        }
+
         int offset = 0;
         if (Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
