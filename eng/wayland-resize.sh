@@ -12,7 +12,7 @@
 #   ACTION=min eng/wayland-resize.sh              (the right edge dragged in past the minimum width and back)
 #   ACTION=open eng/wayland-resize.sh             (no input: waits for the app to end by itself, at most WAIT seconds,
 #                                                  and prints its exit code and the windows drawn to too early)
-#   ACTION=minimise STRESS_RENDERS=9 eng/wayland-resize.sh dotnet samples/Stress/bin/Release/net10.0/Stress.dll
+#   ACTION=minimise STRESS_RENDERS=9 eng/wayland-resize.sh dotnet samples/Stress/bin/Release/net11.0/Stress.dll
 #                                                 (minimised for 3 s and shown again; prints the renders each second had)
 #   XWAYLAND=1 ACTION=minimise ...                (the same with the app on X11)
 #
@@ -21,7 +21,7 @@
 # an app with a frame of its own draws round it.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-[ $# -gt 0 ] || set -- dotnet "$here/../samples/Gallery/bin/Release/net10.0/Gallery.dll"
+[ $# -gt 0 ] || set -- dotnet "$here/../samples/Gallery/bin/Release/net11.0/Gallery.dll"
 OUT=${OUT:-$(mktemp -d)}
 if [ -z "${CUSHTY_IN_DBUS:-}" ]; then
     # A bus of its own with no service folders: nothing is activated, as the session bus's activation goes through

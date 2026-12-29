@@ -1058,7 +1058,7 @@ public class WebViewTests
             ["STRESS_WEB"] = "1",
             ["CUSHTY_RENDERER"] = renderer,
         };
-        string printed = await WaylandResizeTests.RunNested("samples/Stress/bin/Release/net10.0/Stress.dll", settings);
+        string printed = await WaylandResizeTests.RunNested("samples/Stress/bin/Release/net11.0/Stress.dll", settings);
         if (!printed.Contains("web view:", StringComparison.Ordinal))
         {
             Skip.Test("no window came up in the nested KWin: " + printed);

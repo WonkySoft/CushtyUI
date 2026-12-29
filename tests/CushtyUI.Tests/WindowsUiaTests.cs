@@ -22,7 +22,7 @@ public class WindowsUiaTests
         string dir = AppContext.BaseDirectory;
         for (int up = 0; up < 10 && dir != null; up++, dir = Path.GetDirectoryName(dir)!)
         {
-            string candidate = Path.Combine(dir, "samples", "Gallery", "bin", "Release", "net10.0", GalleryName);
+            string candidate = Path.Combine(dir, "samples", "Gallery", "bin", "Release", "net11.0", GalleryName);
             if (File.Exists(candidate))
             {
                 return candidate;

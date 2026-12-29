@@ -70,7 +70,7 @@ public class PackageTests
             string[] libraries = ["CushtyUI", "CushtyUI.Core", "CushtyUI.Components", "CushtyUI.Hosting"];
             foreach (string library in libraries)
             {
-                string help = Path.Combine("cache", "cushtyui", Version(root), "lib", "net10.0", library + ".xml");
+                string help = Path.Combine("cache", "cushtyui", Version(root), "lib", "net11.0", library + ".xml");
                 await Assert.That(File.Exists(Path.Combine(folder, "Full", help))).IsTrue().Because(help);
             }
 
@@ -183,7 +183,7 @@ public class PackageTests
     }
 
     private static string Output(string folder, string name, string file) =>
-        Path.Combine(folder, name, "bin", "Debug", "net10.0", file);
+        Path.Combine(folder, name, "bin", "Debug", "net11.0", file);
 
     // The first code block of the language in the text.
     private static string Block(string markdown, string language)
