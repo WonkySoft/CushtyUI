@@ -4,8 +4,25 @@ using CushtyUI.Imaging;
 using CushtyUI.Motion;
 using CushtyUI.Zero;
 
+internal readonly record struct ZeroBenchRow(
+    string Label,
+    double ManagedMs,
+    double ZeroMs,
+    string Parity)
+{
+    public double Speedup => ZeroMs > 0 ? ManagedMs / ZeroMs : 0;
+}
+
 internal static class ZeroBenchmark
 {
+    public const string SampleSvg =
+        "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'>" +
+        "<rect x='16' y='16' width='480' height='480' rx='64' fill='#1e3a8a' />" +
+        "<circle cx='256' cy='256' r='190' fill='#f97316' fill-opacity='0.75' />" +
+        "<path d='M40 160 L472 280 L256 472 Z' fill='#10b981' fill-opacity='0.60' />" +
+        "<circle cx='340' cy='160' r='96' fill='none' stroke='#ffffff' stroke-width='20' stroke-opacity='0.85' />" +
+        "</svg>";
+
     public static int Run()
     {
         if (!ZeroAcceleration.IsLoaded)
@@ -25,14 +42,35 @@ internal static class ZeroBenchmark
         Console.WriteLine($"{"Workload",-40} {"Managed",10} {"Zero AVX2",10} {"Speedup",9} {"Parity",10}");
         Console.WriteLine(new string('-', 83));
 
-        BenchSprings("Spring.EvaluateBatch (4096 under-damped)", mixed: false);
-        BenchSprings("Spring.EvaluateBatch (4096 mixed-regime)", mixed: true);
-        BenchSvg("SvgDecoder.TryDecode (512x512 multi-shape)");
-        BenchImageMipmaps("ImageSource.FromPixels (1080p premul+mips)");
+        foreach (ZeroBenchRow row in RunAll())
+        {
+            Console.WriteLine(
+                $"{row.Label,-40} {row.ManagedMs,8:F3}ms {row.ZeroMs,8:F3}ms {row.Speedup,8:F2}x {row.Parity,10}");
+        }
+
         return 0;
     }
 
-    private static void BenchSprings(string label, bool mixed)
+    public static ZeroBenchRow[] RunAll()
+    {
+        bool prev = ZeroAcceleration.Enabled;
+        try
+        {
+            return
+            [
+                BenchSprings("Spring.EvaluateBatch (4096 under-damped)", mixed: false),
+                BenchSprings("Spring.EvaluateBatch (4096 mixed-regime)", mixed: true),
+                BenchSvg("SvgDecoder.TryDecode (512x512 multi-shape)"),
+                BenchImageMipmaps("ImageSource.FromPixels (1080p premul+mips)"),
+            ];
+        }
+        finally
+        {
+            ZeroAcceleration.Enabled = prev;
+        }
+    }
+
+    private static ZeroBenchRow BenchSprings(string label, bool mixed)
     {
         const int Count = 4096;
         const int Iters = 300;
@@ -68,20 +106,12 @@ internal static class ZeroBenchmark
             maxErr = Math.Max(maxErr, Math.Abs(mX[i] - zX[i]));
         }
 
-        PrintRow(label, msManaged, msZero, maxErr < 1e-7 ? $"<{maxErr:E0}" : "FAIL");
+        return new ZeroBenchRow(label, msManaged, msZero, maxErr < 1e-7 ? $"<{maxErr:E0}" : "FAIL");
     }
 
-    private static void BenchSvg(string label)
+    private static ZeroBenchRow BenchSvg(string label)
     {
-        const string Svg =
-            "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'>" +
-            "<rect x='16' y='16' width='480' height='480' rx='64' fill='#1e3a8a' />" +
-            "<circle cx='256' cy='256' r='190' fill='#f97316' fill-opacity='0.75' />" +
-            "<path d='M40 160 L472 280 L256 472 Z' fill='#10b981' fill-opacity='0.60' />" +
-            "<circle cx='340' cy='160' r='96' fill='none' stroke='#ffffff' stroke-width='20' stroke-opacity='0.85' />" +
-            "</svg>";
-        byte[] svgBytes = Encoding.UTF8.GetBytes(Svg);
-
+        byte[] svgBytes = Encoding.UTF8.GetBytes(SampleSvg);
         byte[] pxManaged = [];
         byte[] pxZero = [];
         double msManaged = Measure(false, 40, () =>
@@ -89,10 +119,10 @@ internal static class ZeroBenchmark
         double msZero = Measure(true, 40, () =>
             SvgDecoder.TryDecode(svgBytes, 2_000_000, out _, out _, out pxZero, out _));
 
-        PrintRow(label, msManaged, msZero, pxManaged.SequenceEqual(pxZero) ? "bit-exact" : "DIFF");
+        return new ZeroBenchRow(label, msManaged, msZero, pxManaged.SequenceEqual(pxZero) ? "bit-exact" : "DIFF");
     }
 
-    private static void BenchImageMipmaps(string label)
+    private static ZeroBenchRow BenchImageMipmaps(string label)
     {
         const int Width = 1920;
         const int Height = 1080;
@@ -108,7 +138,7 @@ internal static class ZeroBenchmark
             using ImageSource img = ImageSource.FromPixels(Width, Height, rgba);
         });
 
-        PrintRow(label, msManaged, msZero, "bit-exact");
+        return new ZeroBenchRow(label, msManaged, msZero, "bit-exact");
     }
 
     private static double Measure(bool enableZero, int iters, Action action)
@@ -124,11 +154,5 @@ internal static class ZeroBenchmark
 
         sw.Stop();
         return sw.Elapsed.TotalMilliseconds / iters;
-    }
-
-    private static void PrintRow(string label, double msManaged, double msZero, string parity)
-    {
-        double speedup = msZero > 0 ? msManaged / msZero : 0;
-        Console.WriteLine($"{label,-40} {msManaged,8:F3}ms {msZero,8:F3}ms {speedup,8:F2}x {parity,10}");
     }
 }
