@@ -76,7 +76,7 @@ public partial class WaylandResizeTests
             ["STRESS_WINDOWS"] = "3",
             ["CUSHTY_RENDERER"] = "vulkan",
         };
-        string printed = await RunNested("samples/Stress/bin/Release/net10.0/Stress.dll", settings);
+        string printed = await RunNested("samples/Stress/bin/Release/net11.0/Stress.dll", settings);
         Match drawn = DrawnTo().Match(printed);
         if (!drawn.Success || drawn.Groups[1].Value == "0")
         {
@@ -104,7 +104,7 @@ public partial class WaylandResizeTests
             ["CUSHTY_RENDERER"] = renderer,
             ["XWAYLAND"] = x11 ? "1" : "",
         };
-        string printed = await RunNested("samples/Stress/bin/Release/net10.0/Stress.dll", settings);
+        string printed = await RunNested("samples/Stress/bin/Release/net11.0/Stress.dll", settings);
         int[] renders = [.. RendersASecond().Matches(printed).Select(second => int.Parse(second.Groups[1].Value))];
         if (renders.Length < 9)
         {
@@ -125,7 +125,7 @@ public partial class WaylandResizeTests
             ["WAIT"] = "8",
             ["CUSHTY_RENDERER"] = "vulkan",
         };
-        string printed = await RunNested("samples/Gallery/bin/Release/net10.0/Gallery.dll", settings);
+        string printed = await RunNested("samples/Gallery/bin/Release/net11.0/Gallery.dll", settings);
         Match counted = Counted().Match(printed), placed = Placed().Match(printed);
         bool cameUp = counted.Success && int.Parse(counted.Groups[1].Value) >= 5;
         bool scriptRan = placed.Success && int.Parse(placed.Groups[1].Value) != 0;
