@@ -1,3 +1,10 @@
+if (Environment.GetEnvironmentVariable("STRESS_ZERO_UI") == "1" || args.Contains("--zero-ui"))
+{
+    return DesktopHost.Run(
+        new ZeroBenchApp(),
+        new WindowOptions { Title = "BSharp Zero AVX2 Live Perf Lab", Width = 960, Height = 720 });
+}
+
 if (Environment.GetEnvironmentVariable("STRESS_ZERO_BENCH") == "1" || args.Contains("--zero-bench"))
 {
     return ZeroBenchmark.Run();
