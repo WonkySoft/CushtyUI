@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CushtyUI.Imaging.Codecs;
 using CushtyUI.Scene;
 
 namespace CushtyUI.Zero;
@@ -21,6 +22,8 @@ public static class ZeroAcceleration
         {
             ZeroUiKernelsBridge.TryLoad(Environment.GetEnvironmentVariable("CUSHTY_ZERO_LIB_PATH"));
         }
+
+        ZeroUiKernelsBridge.SyncCodecHooks();
     }
 
     /// <summary>True when the native BSharp Zero UI kernels library is loaded and ABI-verified.</summary>
@@ -40,6 +43,8 @@ public static class ZeroAcceleration
             {
                 ZeroUiKernelsBridge.TryLoad(Environment.GetEnvironmentVariable("CUSHTY_ZERO_LIB_PATH"));
             }
+
+            ZeroUiKernelsBridge.SyncCodecHooks();
         }
     }
 
@@ -50,7 +55,12 @@ public static class ZeroAcceleration
     public static int AbiVersion => ZeroUiKernelsBridge.AbiVersion;
 
     /// <summary>Attempts to load <c>BSharpZeroUiKernels</c> from an explicit or default path.</summary>
-    public static bool TryLoad(string? explicitPath = null) => ZeroUiKernelsBridge.TryLoad(explicitPath);
+    public static bool TryLoad(string? explicitPath = null)
+    {
+        bool ok = ZeroUiKernelsBridge.TryLoad(explicitPath);
+        ZeroUiKernelsBridge.SyncCodecHooks();
+        return ok;
+    }
 
     private static bool ParseEnvEnabled()
     {
@@ -91,6 +101,33 @@ internal static class ZeroUiKernelsBridge
     private static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, void> s_pngPaeth4;
     private static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, int, void> s_rgbaPremultiply;
     private static unsafe delegate* unmanaged[Cdecl]<byte*, int, float, float, byte*, int> s_quadCull;
+    private static unsafe delegate* unmanaged[Cdecl]<
+        byte*, int, byte*, int, int, int, byte, byte, byte, float, void> s_svgCompositeFlat;
+    private static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, int, void> s_halveRowRgba;
+    private static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, byte*, byte*, int, void> s_ycbcrToRgba;
+
+    internal static void SyncCodecHooks()
+    {
+        if (IsActive)
+        {
+            ZeroCodecHooks.PngUnfilterUp = TryPngUnfilterUp;
+            ZeroCodecHooks.PngUnfilterSub4 = TryPngUnfilterSub4;
+            ZeroCodecHooks.PngUnfilterAverage4 = TryPngUnfilterAvg4;
+            ZeroCodecHooks.PngUnfilterPaeth4 = TryPngUnfilterPaeth4;
+            unsafe
+            {
+                ZeroCodecHooks.YCbCrToRgba = s_ycbcrToRgba != null ? TryYCbCrToRgba : null;
+            }
+        }
+        else
+        {
+            ZeroCodecHooks.PngUnfilterUp = null;
+            ZeroCodecHooks.PngUnfilterSub4 = null;
+            ZeroCodecHooks.PngUnfilterAverage4 = null;
+            ZeroCodecHooks.PngUnfilterPaeth4 = null;
+            ZeroCodecHooks.YCbCrToRgba = null;
+        }
+    }
 
     public static bool IsLoaded => s_loaded;
     public static int AbiVersion => s_abiVersion;
@@ -195,6 +232,24 @@ internal static class ZeroUiKernelsBridge
             s_pngPaeth4 = (delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, void>)pPngPaeth4;
             s_rgbaPremultiply = (delegate* unmanaged[Cdecl]<byte*, byte*, int, void>)pPremul;
             s_quadCull = (delegate* unmanaged[Cdecl]<byte*, int, float, float, byte*, int>)pQuadCull;
+
+            // Optional extended AVX2 kernels (safe to omit if loading an older ABI v1 binary).
+            if (NativeLibrary.TryGetExport(handle, "bsharp_zero_ui_svg_composite_flat", out nint pSvgComp))
+            {
+                s_svgCompositeFlat = (delegate* unmanaged[Cdecl]<
+                    byte*, int, byte*, int, int, int, byte, byte, byte, float, void>)pSvgComp;
+            }
+
+            if (NativeLibrary.TryGetExport(handle, "bsharp_zero_ui_halve_row_rgba", out nint pHalveRow))
+            {
+                s_halveRowRgba = (delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, int, void>)pHalveRow;
+            }
+
+            if (NativeLibrary.TryGetExport(handle, "bsharp_zero_ui_ycbcr_to_rgba", out nint pYcbcr))
+            {
+                s_ycbcrToRgba = (delegate* unmanaged[Cdecl]<byte*, byte*, byte*, byte*, int, void>)pYcbcr;
+            }
+
             return true;
         }
     }
@@ -412,6 +467,110 @@ internal static class ZeroUiKernelsBridge
             fixed (byte* pSrc = src, pAbove = above, pDst = dst)
             {
                 s_pngPaeth4(pSrc, pAbove, pDst, src.Length);
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TrySvgCompositeFlat(
+        ReadOnlySpan<byte> coverage,
+        int covStride,
+        Span<byte> dstRgba,
+        int dstStrideBytes,
+        int width,
+        int height,
+        byte red,
+        byte green,
+        byte blue,
+        float flatAlpha)
+    {
+        if (!IsActive || width <= 0 || height <= 0 || covStride < width || dstStrideBytes < width * 4)
+        {
+            return false;
+        }
+
+        long requiredCov = ((long)(height - 1) * covStride) + width;
+        long requiredDst = ((long)(height - 1) * dstStrideBytes) + ((long)width * 4);
+        if (coverage.Length < requiredCov || dstRgba.Length < requiredDst)
+        {
+            return false;
+        }
+
+        // SAFETY: Spans are pinned and verified to cover all [0..height) rows and [0..width) pixels.
+        unsafe
+        {
+            if (s_svgCompositeFlat == null)
+            {
+                return false;
+            }
+
+            fixed (byte* pCov = coverage, pDst = dstRgba)
+            {
+                s_svgCompositeFlat(pCov, covStride, pDst, dstStrideBytes, width, height, red, green, blue, flatAlpha);
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TryHalveRowRgba(
+        ReadOnlySpan<byte> top,
+        ReadOnlySpan<byte> bottom,
+        Span<byte> dst,
+        bool opaque)
+    {
+        if (!IsActive || top.Length < 4 || (top.Length & 3) != 0 || bottom.Length < top.Length)
+        {
+            return false;
+        }
+
+        int dstRequired = (((top.Length / 4) + 1) / 2) * 4;
+        if (dst.Length < dstRequired)
+        {
+            return false;
+        }
+
+        // SAFETY: Spans are pinned and verified for top/bottom length >= srcBytes and dst >= dstRequired.
+        unsafe
+        {
+            if (s_halveRowRgba == null)
+            {
+                return false;
+            }
+
+            fixed (byte* pTop = top, pBot = bottom, pDst = dst)
+            {
+                s_halveRowRgba(pTop, pBot, pDst, top.Length, opaque ? 1 : 0);
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TryYCbCrToRgba(
+        ReadOnlySpan<byte> yPlane,
+        ReadOnlySpan<byte> cbPlane,
+        ReadOnlySpan<byte> crPlane,
+        Span<byte> dstRgba)
+    {
+        int count = yPlane.Length;
+        if (!IsActive || count <= 0 || cbPlane.Length < count || crPlane.Length < count || dstRgba.Length < count * 4)
+        {
+            return false;
+        }
+
+        // SAFETY: Spans are pinned and verified >= count (planes) and >= count * 4 (RGBA).
+        unsafe
+        {
+            if (s_ycbcrToRgba == null)
+            {
+                return false;
+            }
+
+            fixed (byte* pY = yPlane, pCb = cbPlane, pCr = crPlane, pDst = dstRgba)
+            {
+                s_ycbcrToRgba(pY, pCb, pCr, pDst, count);
             }
         }
 

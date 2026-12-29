@@ -1,3 +1,5 @@
+using CushtyUI.Imaging.Codecs;
+using System.Text;
 using System.Numerics;
 using CushtyUI.Imaging;
 using CushtyUI.Motion;
@@ -247,6 +249,213 @@ public class ZeroAccelerationParityTests
             await Assert.That(zeroScene.Quads[0].Bounds.X).IsEqualTo(managedScene.Quads[0].Bounds.X);
             await Assert.That(zeroScene.Quads[1].Transform).IsEqualTo(1f);
             await Assert.That(zeroScene.Quads[2].Kind).IsEqualTo(QuadPrimitive.KindLayer);
+        }
+        finally
+        {
+            ZeroAcceleration.Enabled = prev;
+        }
+    }
+
+
+    [Test]
+    public async Task SvgDecoder_FlatComposite_BitExactParity()
+    {
+        if (!EnsureZeroLoaded())
+        {
+            Skip.Test("BSharpZeroUiKernels native library not present");
+        }
+
+        const string Svg =
+            "<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'>" +
+            "<rect x='8' y='8' width='112' height='112' rx='18' fill='#2d6cdf' />" +
+            "<circle cx='64' cy='64' r='44' fill='#ff6b35' fill-opacity='0.65' />" +
+            "<path d='M-10 40 L140 90 L70 140 Z' fill='#18c964' fill-opacity='0.48' />" +
+            "<circle cx='92' cy='38' r='22' fill='none' stroke='#ffffff' stroke-width='6' stroke-opacity='0.85' />" +
+            "</svg>";
+        byte[] svgBytes = Encoding.UTF8.GetBytes(Svg);
+
+        bool prev = ZeroAcceleration.Enabled;
+        try
+        {
+            ZeroAcceleration.Enabled = false;
+            bool okManaged = SvgDecoder.TryDecode(svgBytes, 1_000_000, out int wM, out int hM, out byte[] pxM, out _);
+
+            ZeroAcceleration.Enabled = true;
+            bool okZero = SvgDecoder.TryDecode(svgBytes, 1_000_000, out int wZ, out int hZ, out byte[] pxZ, out _);
+
+            await Assert.That(okManaged).IsTrue();
+            await Assert.That(okZero).IsTrue();
+            await Assert.That(wZ).IsEqualTo(wM);
+            await Assert.That(hZ).IsEqualTo(hM);
+            await Assert.That(pxZ.SequenceEqual(pxM)).IsTrue();
+        }
+        finally
+        {
+            ZeroAcceleration.Enabled = prev;
+        }
+    }
+
+    [Test]
+    public async Task ImageSource_HalveRow_BitExactParity()
+    {
+        if (!EnsureZeroLoaded())
+        {
+            Skip.Test("BSharpZeroUiKernels native library not present");
+        }
+
+        var rng = new Random(1337);
+        bool prev = ZeroAcceleration.Enabled;
+        try
+        {
+            foreach (int srcPixels in new[] { 32, 65, 137 })
+            {
+                int srcBytes = srcPixels * 4;
+                int dstBytes = ((srcPixels + 1) / 2) * 4;
+                byte[] top = new byte[srcBytes];
+                byte[] bottom = new byte[srcBytes];
+                rng.NextBytes(top);
+                rng.NextBytes(bottom);
+
+                foreach (bool opaque in new[] { false, true })
+                {
+                    byte[] managed = new byte[dstBytes];
+                    byte[] zero = new byte[dstBytes];
+
+                    ZeroAcceleration.Enabled = false;
+                    ImageSource.HalveRow(top, bottom, managed, opaque);
+
+                    ZeroAcceleration.Enabled = true;
+                    ImageSource.HalveRow(top, bottom, zero, opaque);
+
+                    await Assert.That(zero.SequenceEqual(managed)).IsTrue();
+                }
+            }
+        }
+        finally
+        {
+            ZeroAcceleration.Enabled = prev;
+        }
+    }
+
+    [Test]
+    public async Task PngCodecHooks_ToggleAndAllFilters_BitExactParity()
+    {
+        if (!EnsureZeroLoaded())
+        {
+            Skip.Test("BSharpZeroUiKernels native library not present");
+        }
+
+        bool prev = ZeroAcceleration.Enabled;
+        try
+        {
+            ZeroAcceleration.Enabled = false;
+            await Assert.That(ZeroCodecHooks.PngUnfilterUp).IsNull();
+            await Assert.That(ZeroCodecHooks.YCbCrToRgba).IsNull();
+
+            ZeroAcceleration.Enabled = true;
+            await Assert.That(ZeroCodecHooks.PngUnfilterUp).IsNotNull();
+            await Assert.That(ZeroCodecHooks.PngUnfilterSub4).IsNotNull();
+            await Assert.That(ZeroCodecHooks.PngUnfilterAverage4).IsNotNull();
+            await Assert.That(ZeroCodecHooks.PngUnfilterPaeth4).IsNotNull();
+            await Assert.That(ZeroCodecHooks.YCbCrToRgba).IsNotNull();
+
+            var rng = new Random(404);
+            int len = 133 * 4;
+            byte[] src = new byte[len];
+            byte[] above = new byte[len];
+            rng.NextBytes(src);
+            rng.NextBytes(above);
+
+            byte[] dstZero = new byte[len];
+            byte[] dstRef = new byte[len];
+            for (int i = 0; i < len; i++)
+            {
+                dstRef[i] = (byte)(src[i] + above[i]);
+            }
+
+            await Assert.That(ZeroCodecHooks.PngUnfilterUp!(src, above, dstZero)).IsTrue();
+            await Assert.That(dstZero.SequenceEqual(dstRef)).IsTrue();
+
+            for (int i = 0; i < len; i++)
+            {
+                dstRef[i] = i < 4 ? src[i] : (byte)(src[i] + dstRef[i - 4]);
+            }
+
+            await Assert.That(ZeroCodecHooks.PngUnfilterSub4!(src, dstZero)).IsTrue();
+            await Assert.That(dstZero.SequenceEqual(dstRef)).IsTrue();
+
+            for (int i = 0; i < len; i++)
+            {
+                int left = i < 4 ? 0 : dstRef[i - 4];
+                dstRef[i] = (byte)(src[i] + ((left + above[i]) >> 1));
+            }
+
+            await Assert.That(ZeroCodecHooks.PngUnfilterAverage4!(src, above, dstZero)).IsTrue();
+            await Assert.That(dstZero.SequenceEqual(dstRef)).IsTrue();
+
+            for (int i = 0; i < len; i++)
+            {
+                int a = i < 4 ? 0 : dstRef[i - 4];
+                int b = above[i];
+                int c = i < 4 ? 0 : above[i - 4];
+                int p = a + b - c;
+                int pa = Math.Abs(p - a);
+                int pb = Math.Abs(p - b);
+                int pc = Math.Abs(p - c);
+                int pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+                dstRef[i] = (byte)(src[i] + pr);
+            }
+
+            await Assert.That(ZeroCodecHooks.PngUnfilterPaeth4!(src, above, dstZero)).IsTrue();
+            await Assert.That(dstZero.SequenceEqual(dstRef)).IsTrue();
+        }
+        finally
+        {
+            ZeroAcceleration.Enabled = prev;
+        }
+    }
+
+    [Test]
+    public async Task JpegYCbCrHook_BitExactParity()
+    {
+        if (!EnsureZeroLoaded())
+        {
+            Skip.Test("BSharpZeroUiKernels native library not present");
+        }
+
+        bool prev = ZeroAcceleration.Enabled;
+        try
+        {
+            ZeroAcceleration.Enabled = true;
+            var rng = new Random(505);
+            const int Count = 137;
+            byte[] y = new byte[Count];
+            byte[] cb = new byte[Count];
+            byte[] cr = new byte[Count];
+            rng.NextBytes(y);
+            rng.NextBytes(cb);
+            rng.NextBytes(cr);
+            byte[] expected = new byte[Count * 4];
+            byte[] actual = new byte[Count * 4];
+
+            const int RedFromCr = 5743 << 8;
+            const int GreenFromCr = 2925 << 8;
+            const int GreenFromCb = 1410 << 8;
+            const int BlueFromCb = 7258 << 8;
+            for (int i = 0; i < Count; i++)
+            {
+                int yy = (y[i] << 20) + (1 << 19);
+                int crr = cr[i] - 128;
+                int cbb = cb[i] - 128;
+                expected[i * 4] = (byte)Math.Clamp((yy + (crr * RedFromCr)) >> 20, 0, 255);
+                int g = (yy + (crr * -GreenFromCr) + (int)((uint)(cbb * -GreenFromCb) & 0xFFFF0000u)) >> 20;
+                expected[(i * 4) + 1] = (byte)Math.Clamp(g, 0, 255);
+                expected[(i * 4) + 2] = (byte)Math.Clamp((yy + (cbb * BlueFromCb)) >> 20, 0, 255);
+                expected[(i * 4) + 3] = 255;
+            }
+
+            await Assert.That(ZeroCodecHooks.YCbCrToRgba!(y, cb, cr, actual)).IsTrue();
+            await Assert.That(actual.SequenceEqual(expected)).IsTrue();
         }
         finally
         {

@@ -1621,6 +1621,12 @@ internal static class JpegDecoder
         Span<byte> rgba, ReadOnlySpan<byte> luma, ReadOnlySpan<byte> blueDifference, ReadOnlySpan<byte> redDifference,
         int count)
     {
+        if (count >= 16 && ZeroCodecHooks.YCbCrToRgba is { } zeroYcbcr
+            && zeroYcbcr(luma[..count], blueDifference[..count], redDifference[..count], rgba[..(count * 4)]))
+        {
+            return;
+        }
+
         int index = 0;
         if (Sse2.IsSupported && count >= 8)
         {

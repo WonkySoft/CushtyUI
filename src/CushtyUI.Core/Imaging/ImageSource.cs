@@ -51,6 +51,8 @@ internal sealed class ImageLevel(int width, int height, byte[] pixels)
 /// </summary>
 public sealed partial class ImageSource : IDisposable
 {
+    static ImageSource() => _ = ZeroAcceleration.IsActive;
+
     private static readonly Lock RegistryLock = new();
     private static readonly Dictionary<int, ImageSource> ById = [];
     private static int s_nextId;
@@ -568,6 +570,12 @@ public sealed partial class ImageSource : IDisposable
     internal static void HalveRow(ReadOnlySpan<byte> top, ReadOnlySpan<byte> bottom, Span<byte> target,
         bool opaque = false)
     {
+        if (ZeroUiKernelsBridge.IsActive && top.Length >= 64
+            && ZeroUiKernelsBridge.TryHalveRowRgba(top, bottom, target, opaque))
+        {
+            return;
+        }
+
         int offset = 0;
         if (Vector128.IsHardwareAccelerated)
         {
